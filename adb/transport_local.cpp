@@ -17,8 +17,6 @@
 #define TRACE_TAG TRANSPORT
 
 #include "sysdeps.h"
-#include "sysdeps/condition_variable.h"
-#include "sysdeps/mutex.h"
 #include "transport.h"
 
 #include <errno.h>
@@ -28,6 +26,7 @@
 #include <sys/types.h>
 
 #include <mutex>
+#include <condition_variable>
 #include <vector>
 
 #include <android-base/stringprintf.h>
