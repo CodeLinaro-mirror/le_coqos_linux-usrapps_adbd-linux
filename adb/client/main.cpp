@@ -166,7 +166,6 @@ int adb_server_main(int is_daemon, int server_port, int ack_reply_fd) {
 }
 
 int main(int argc, char** argv) {
-    adb_sysdeps_init();
     adb_trace_init(argv);
     return adb_commandline(argc - 1, const_cast<const char**>(argv + 1));
 }
