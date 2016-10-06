@@ -10,7 +10,6 @@ adb_version := $(shell git -C $(LOCAL_PATH) rev-parse --short=12 HEAD 2>/dev/nul
 
 LIBADB_SRC_FILES := \
     adb.cpp \
-    adb_auth.cpp \
     adb_utils.cpp \
     adb_trace.cpp \
     adb_io.cpp \
@@ -32,7 +31,7 @@ LIBADB_linux_SRC_FILES := \
 LOCAL_SRC_FILES := \
     $(LIBADB_SRC_FILES) \
     $(LIBADB_linux_SRC_FILES) \
-    adb_auth_client.cpp \
+    adbd_auth.cpp \
     fdevent.cpp
 
 LOCAL_SRC_FILES += \
