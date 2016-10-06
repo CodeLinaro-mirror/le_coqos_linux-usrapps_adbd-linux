@@ -28,7 +28,7 @@ static std::mutex vchar_lock;
 
 static int remote_read(apacket *p, atransport *t)
 {
-    unsigned char* buf = p->data;
+    char* buf = p->data;
     unsigned length;
 
     D("read-vchar: getting header fd=%d len=%zu", t->sfd, sizeof(amessage));
@@ -70,7 +70,7 @@ static int remote_read(apacket *p, atransport *t)
 static int remote_write(apacket *p, atransport *t)
 {
     unsigned length = p->msg.data_length;
-    const unsigned char* buf = p->data;
+    const char* buf = p->data;
 
     D("write-vchar: header fd=%d len=%zu", t->sfd, sizeof(amessage));
     if (adb_write(t->sfd, &p->msg, sizeof(amessage)) != sizeof(amessage)) {
