@@ -40,15 +40,14 @@ LOCAL_SRC_FILES += \
     framebuffer_service.cpp \
     remount_service.cpp \
     set_verity_enable_state_service.cpp \
-    daemon/main.cpp
+    daemon/main.cpp \
+    daemon/usb.cpp
+
 
 # DISABLED SOURCES for ADB_NON_ANDROID:
 #   qemu_tracing.cpp
 #   usb_linux.cpp
 #   jdwp_service.cpp
-
-LOCAL_SRC_C_FILES := \
-	usb_linux_client.c
 
 LOCAL_CFLAGS := -DADB_HOST=0 -Wall -Wno-unused-parameter
 LOCAL_CFLAGS += -D_XOPEN_SOURCE -D_GNU_SOURCE -DHAVE_PTHREADS=1
@@ -66,7 +65,7 @@ LOCAL_STATIC_LIBRARIES := libcutils libc
 
 ################################
 
-OBJS = $(LOCAL_SRC_FILES:.cpp=.o) $(LOCAL_SRC_C_FILES:.c=.o)
+OBJS = $(LOCAL_SRC_FILES:.cpp=.o)
 CXXFLAGS = $(OPT_CXXFLAGS) -std=c++14 $(LOCAL_CFLAGS) $(LOCAL_INCLUDES)
 CFLAGS= $(OPT_CFLAGS) $(LOCAL_CFLAGS) $(LOCAL_INCLUDES)
 

@@ -18,7 +18,6 @@
 
 #include "sysdeps.h"
 
-#include <cutils/properties.h>
 #include <dirent.h>
 #include <errno.h>
 #include <linux/usb/ch9.h>
@@ -32,17 +31,23 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 #include <android-base/logging.h>
+#include <cutils/properties.h>
 
 #include "adb.h"
+#include "daemon/usb.h"
 #include "transport.h"
 
-#define MAX_PACKET_SIZE_FS	64
-#define MAX_PACKET_SIZE_HS	512
-#define MAX_PACKET_SIZE_SS	1024
+using namespace std::chrono_literals;
+
+#define MAX_PACKET_SIZE_FS 64
+#define MAX_PACKET_SIZE_HS 512
+#define MAX_PACKET_SIZE_SS 1024
 
 // Writes larger than 16k fail on some devices (seed with 3.10.49-g209ea2f in particular).
 #define USB_FFS_MAX_WRITE 16384
@@ -51,30 +56,10 @@
 // fragmentation. 16k chosen arbitrarily to match the write limit.
 #define USB_FFS_MAX_READ 16384
 
-#define cpu_to_le16(x)  htole16(x)
-#define cpu_to_le32(x)  htole32(x)
+#define cpu_to_le16(x) htole16(x)
+#define cpu_to_le32(x) htole32(x)
 
 static int dummy_fd = -1;
-
-struct usb_handle {
-    usb_handle() : kicked(false) {
-    }
-
-    std::condition_variable notify;
-    std::mutex lock;
-    std::atomic<bool> kicked;
-    bool open_new_connection = true;
-
-    int (*write)(usb_handle *h, const void *data, int len);
-    int (*read)(usb_handle *h, void *data, int len);
-    void (*kick)(usb_handle *h);
-    void (*close)(usb_handle *h);
-
-    // FunctionFS
-    int control = -1;
-    int bulk_out = -1; /* "out" from the host's perspective => source for adbd */
-    int bulk_in = -1;  /* "in" from the host's perspective => sink for adbd */
-};
 
 struct func_desc {
     struct usb_interface_descriptor intf;
@@ -113,9 +98,97 @@ struct desc_v2 {
     struct usb_ext_compat_desc os_desc;
 } __attribute__((packed));
 
-static struct func_desc fs_descriptors;
-static struct func_desc hs_descriptors;
-static struct ss_func_desc ss_descriptors;
+static struct func_desc fs_descriptors = {
+    .intf = {
+        .bLength = sizeof(fs_descriptors.intf),
+        .bDescriptorType = USB_DT_INTERFACE,
+        .bInterfaceNumber = 0,
+        .bAlternateSetting = 0,
+        .bNumEndpoints = 2,
+        .bInterfaceClass = ADB_CLASS,
+        .bInterfaceSubClass = ADB_SUBCLASS,
+        .bInterfaceProtocol = ADB_PROTOCOL,
+        .iInterface = 1, /* first string from the provided table */
+    },
+    .source = {
+        .bLength = sizeof(fs_descriptors.source),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 1 | USB_DIR_OUT,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_FS,
+    },
+    .sink = {
+        .bLength = sizeof(fs_descriptors.sink),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 2 | USB_DIR_IN,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_FS,
+    },
+};
+
+static struct func_desc hs_descriptors = {
+    .intf = {
+        .bLength = sizeof(hs_descriptors.intf),
+        .bDescriptorType = USB_DT_INTERFACE,
+        .bInterfaceNumber = 0,
+        .bAlternateSetting = 0,
+        .bNumEndpoints = 2,
+        .bInterfaceClass = ADB_CLASS,
+        .bInterfaceSubClass = ADB_SUBCLASS,
+        .bInterfaceProtocol = ADB_PROTOCOL,
+        .iInterface = 1, /* first string from the provided table */
+    },
+    .source = {
+        .bLength = sizeof(hs_descriptors.source),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 1 | USB_DIR_OUT,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_HS,
+    },
+    .sink = {
+        .bLength = sizeof(hs_descriptors.sink),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 2 | USB_DIR_IN,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_HS,
+    },
+};
+
+static struct ss_func_desc ss_descriptors = {
+    .intf = {
+        .bLength = sizeof(ss_descriptors.intf),
+        .bDescriptorType = USB_DT_INTERFACE,
+        .bInterfaceNumber = 0,
+        .bAlternateSetting = 0,
+        .bNumEndpoints = 2,
+        .bInterfaceClass = ADB_CLASS,
+        .bInterfaceSubClass = ADB_SUBCLASS,
+        .bInterfaceProtocol = ADB_PROTOCOL,
+        .iInterface = 1, /* first string from the provided table */
+    },
+    .source = {
+        .bLength = sizeof(ss_descriptors.source),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 1 | USB_DIR_OUT,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_SS,
+    },
+    .source_comp = {
+        .bLength = sizeof(ss_descriptors.source_comp),
+        .bDescriptorType = USB_DT_SS_ENDPOINT_COMP,
+    },
+    .sink = {
+        .bLength = sizeof(ss_descriptors.sink),
+        .bDescriptorType = USB_DT_ENDPOINT,
+        .bEndpointAddress = 2 | USB_DIR_IN,
+        .bmAttributes = USB_ENDPOINT_XFER_BULK,
+        .wMaxPacketSize = MAX_PACKET_SIZE_SS,
+    },
+    .sink_comp = {
+        .bLength = sizeof(ss_descriptors.sink_comp),
+        .bDescriptorType = USB_DT_SS_ENDPOINT_COMP,
+    },
+};
 
 struct usb_ext_compat_desc os_desc_compat = {
     .bFirstInterfaceNumber = 0,
@@ -125,7 +198,12 @@ struct usb_ext_compat_desc os_desc_compat = {
     .Reserved2 = {0},
 };
 
-static struct usb_os_desc_header os_desc_header;
+static struct usb_os_desc_header os_desc_header = {
+    .interface = cpu_to_le32(1),
+    .dwLength = cpu_to_le32(sizeof(os_desc_header) + sizeof(os_desc_compat)),
+    .bcdVersion = cpu_to_le32(1),
+    .wIndex = cpu_to_le32(4),
+};
 
 #define STR_INTERFACE_ "ADB Interface"
 
@@ -148,106 +226,14 @@ static const struct {
     },
 };
 
-static void init_fs_descriptors(void)
-{
-    fs_descriptors.intf.bLength = sizeof(fs_descriptors.intf);
-    fs_descriptors.intf.bDescriptorType = USB_DT_INTERFACE;
-    fs_descriptors.intf.bInterfaceNumber = 0;
-    fs_descriptors.intf.bNumEndpoints = 2;
-    fs_descriptors.intf.bInterfaceClass = ADB_CLASS;
-    fs_descriptors.intf.bInterfaceSubClass = ADB_SUBCLASS;
-    fs_descriptors.intf.bInterfaceProtocol = ADB_PROTOCOL;
-    fs_descriptors.intf.iInterface = 1; /* first string from the provided table */
-
-    fs_descriptors.source.bLength = sizeof(fs_descriptors.source);
-    fs_descriptors.source.bDescriptorType = USB_DT_ENDPOINT;
-    fs_descriptors.source.bEndpointAddress = 1 | USB_DIR_OUT;
-    fs_descriptors.source.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    fs_descriptors.source.wMaxPacketSize = MAX_PACKET_SIZE_FS;
-
-    fs_descriptors.sink.bLength = sizeof(fs_descriptors.sink);
-    fs_descriptors.sink.bDescriptorType = USB_DT_ENDPOINT;
-    fs_descriptors.sink.bEndpointAddress = 2 | USB_DIR_IN;
-    fs_descriptors.sink.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    fs_descriptors.sink.wMaxPacketSize = MAX_PACKET_SIZE_FS;
-}
-
-static void init_hs_descriptors(void)
-{
-    hs_descriptors.intf.bLength = sizeof(hs_descriptors.intf);
-    hs_descriptors.intf.bDescriptorType = USB_DT_INTERFACE;
-    hs_descriptors.intf.bInterfaceNumber = 0;
-    hs_descriptors.intf.bNumEndpoints = 2;
-    hs_descriptors.intf.bInterfaceClass = ADB_CLASS;
-    hs_descriptors.intf.bInterfaceSubClass = ADB_SUBCLASS;
-    hs_descriptors.intf.bInterfaceProtocol = ADB_PROTOCOL;
-    hs_descriptors.intf.iInterface = 1; /* first string from the provided table */
-
-    hs_descriptors.source.bLength = sizeof(hs_descriptors.source);
-    hs_descriptors.source.bDescriptorType = USB_DT_ENDPOINT;
-    hs_descriptors.source.bEndpointAddress = 1 | USB_DIR_OUT;
-    hs_descriptors.source.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    hs_descriptors.source.wMaxPacketSize = MAX_PACKET_SIZE_HS;
-
-    hs_descriptors.sink.bLength = sizeof(hs_descriptors.sink);
-    hs_descriptors.sink.bDescriptorType = USB_DT_ENDPOINT;
-    hs_descriptors.sink.bEndpointAddress = 2 | USB_DIR_IN;
-    hs_descriptors.sink.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    hs_descriptors.sink.wMaxPacketSize = MAX_PACKET_SIZE_HS;
-}
-
-static void init_ss_descriptors(void)
-{
-    ss_descriptors.intf.bLength = sizeof(ss_descriptors.intf);
-    ss_descriptors.intf.bDescriptorType = USB_DT_INTERFACE;
-    ss_descriptors.intf.bInterfaceNumber = 0;
-    ss_descriptors.intf.bNumEndpoints = 2;
-    ss_descriptors.intf.bInterfaceClass = ADB_CLASS;
-    ss_descriptors.intf.bInterfaceSubClass = ADB_SUBCLASS;
-    ss_descriptors.intf.bInterfaceProtocol = ADB_PROTOCOL;
-    ss_descriptors.intf.iInterface = 1; /* first string from the provided table */
-
-    ss_descriptors.source.bLength = sizeof(ss_descriptors.source);
-    ss_descriptors.source.bDescriptorType = USB_DT_ENDPOINT;
-    ss_descriptors.source.bEndpointAddress = 1 | USB_DIR_OUT;
-    ss_descriptors.source.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    ss_descriptors.source.wMaxPacketSize = MAX_PACKET_SIZE_SS;
-
-    ss_descriptors.source_comp.bLength = sizeof(ss_descriptors.source_comp);
-    ss_descriptors.source_comp.bDescriptorType = USB_DT_SS_ENDPOINT_COMP;
-
-    ss_descriptors.sink.bLength = sizeof(ss_descriptors.sink);
-    ss_descriptors.sink.bDescriptorType = USB_DT_ENDPOINT;
-    ss_descriptors.sink.bEndpointAddress = 2 | USB_DIR_IN;
-    ss_descriptors.sink.bmAttributes = USB_ENDPOINT_XFER_BULK;
-    ss_descriptors.sink.wMaxPacketSize = MAX_PACKET_SIZE_SS;
-
-    ss_descriptors.sink_comp.bLength = sizeof(ss_descriptors.sink_comp);
-    ss_descriptors.sink_comp.bDescriptorType = USB_DT_SS_ENDPOINT_COMP;
-}
-
-static void init_os_desc_header(void)
-{
-    os_desc_header.interface = cpu_to_le32(1);
-    os_desc_header.dwLength = cpu_to_le32(sizeof(os_desc_header) + sizeof(os_desc_compat));
-    os_desc_header.bcdVersion = cpu_to_le32(1);
-    os_desc_header.wIndex = cpu_to_le32(4);
-    os_desc_header.bCount = cpu_to_le32(1);
-    os_desc_header.Reserved = cpu_to_le32(0);
-}
-
-static void init_structs(void)
-{
-    init_fs_descriptors();
-    init_hs_descriptors();
-    init_ss_descriptors();
-    init_os_desc_header();
-}
-
-static bool init_functionfs(struct usb_handle *h) {
+bool init_functionfs(struct usb_handle* h) {
     ssize_t ret;
     struct desc_v1 v1_descriptor;
     struct desc_v2 v2_descriptor;
+
+    /* workaround: post initialization of os_desc_header */
+    os_desc_header.bCount = cpu_to_le32(1);
+    os_desc_header.Reserved = cpu_to_le32(0);
 
     v2_descriptor.header.magic = cpu_to_le32(FUNCTIONFS_DESCRIPTORS_MAGIC_V2);
     v2_descriptor.header.length = cpu_to_le32(sizeof(v2_descriptor));
@@ -263,34 +249,35 @@ static bool init_functionfs(struct usb_handle *h) {
     v2_descriptor.os_header = os_desc_header;
     v2_descriptor.os_desc = os_desc_compat;
 
-    D("OPENING %s", USB_FFS_ADB_EP0);
-    h->control = adb_open(USB_FFS_ADB_EP0, O_RDWR);
-    if (h->control < 0) {
-        D("[ %s: cannot open control endpoint: errno=%d]", USB_FFS_ADB_EP0, errno);
-        goto err;
-    }
+    if (h->control < 0) { // might have already done this before
+        D("OPENING %s", USB_FFS_ADB_EP0);
+        h->control = adb_open(USB_FFS_ADB_EP0, O_RDWR);
+        if (h->control < 0) {
+            D("[ %s: cannot open control endpoint: errno=%d]", USB_FFS_ADB_EP0, errno);
+            goto err;
+        }
 
-    ret = adb_write(h->control, &v2_descriptor, sizeof(v2_descriptor));
-    if (ret < 0 && errno == EINVAL) {
-        v1_descriptor.header.magic = cpu_to_le32(FUNCTIONFS_DESCRIPTORS_MAGIC);
-        v1_descriptor.header.length = cpu_to_le32(sizeof(v1_descriptor));
-        v1_descriptor.header.fs_count = 3;
-        v1_descriptor.header.hs_count = 3;
-        v1_descriptor.fs_descs = fs_descriptors;
-        v1_descriptor.hs_descs = hs_descriptors;
-        D("[ %s: Switching to V1_descriptor format errno=%d ]", USB_FFS_ADB_EP0, errno);
-        ret = adb_write(h->control, &v1_descriptor, sizeof(v1_descriptor));
-    }
+        ret = adb_write(h->control, &v2_descriptor, sizeof(v2_descriptor));
+        if (ret < 0) {
+            v1_descriptor.header.magic = cpu_to_le32(FUNCTIONFS_DESCRIPTORS_MAGIC);
+            v1_descriptor.header.length = cpu_to_le32(sizeof(v1_descriptor));
+            v1_descriptor.header.fs_count = 3;
+            v1_descriptor.header.hs_count = 3;
+            v1_descriptor.fs_descs = fs_descriptors;
+            v1_descriptor.hs_descs = hs_descriptors;
+            D("[ %s: Switching to V1_descriptor format errno=%d ]", USB_FFS_ADB_EP0, errno);
+            ret = adb_write(h->control, &v1_descriptor, sizeof(v1_descriptor));
+            if (ret < 0) {
+                D("[ %s: write descriptors failed: errno=%d ]", USB_FFS_ADB_EP0, errno);
+                goto err;
+            }
+        }
 
-    if (ret < 0) {
-        D("[ %s: write descriptors failed: errno=%d ]", USB_FFS_ADB_EP0, errno);
-        goto err;
-    }
-
-    ret = adb_write(h->control, &strings, sizeof(strings));
-    if (ret < 0) {
-        D("[ %s: writing strings failed: errno=%d]", USB_FFS_ADB_EP0, errno);
-        goto err;
+        ret = adb_write(h->control, &strings, sizeof(strings));
+        if (ret < 0) {
+            D("[ %s: writing strings failed: errno=%d]", USB_FFS_ADB_EP0, errno);
+            goto err;
+        }
     }
 
     h->bulk_out = adb_open(USB_FFS_ADB_OUT, O_RDWR);
@@ -341,7 +328,7 @@ static void usb_ffs_open_thread(void* x) {
             if (init_functionfs(usb)) {
                 break;
             }
-            adb_sleep_ms(1000);
+            std::this_thread::sleep_for(1s);
         }
         property_set("sys.usb.ffs.ready", "1");
 
@@ -417,7 +404,6 @@ static void usb_ffs_close(usb_handle* h) {
     h->kicked = false;
     adb_close(h->bulk_out);
     adb_close(h->bulk_in);
-    adb_close(h->control);
     // Notify usb_adb_open_thread to open a new connection.
     h->lock.lock();
     h->open_new_connection = true;
@@ -441,27 +427,25 @@ static void usb_ffs_init() {
     }
 }
 
-void usb_init()
-{
-    init_structs();
+void usb_init() {
     dummy_fd = adb_open("/dev/null", O_WRONLY);
     CHECK_NE(dummy_fd, -1);
     usb_ffs_init();
 }
 
-int usb_write(usb_handle *h, const void *data, int len) {
+int usb_write(usb_handle* h, const void* data, int len) {
     return h->write(h, data, len);
 }
 
-int usb_read(usb_handle *h, void *data, int len) {
+int usb_read(usb_handle* h, void* data, int len) {
     return h->read(h, data, len);
 }
 
-int usb_close(usb_handle *h) {
+int usb_close(usb_handle* h) {
     h->close(h);
     return 0;
 }
 
-void usb_kick(usb_handle *h) {
+void usb_kick(usb_handle* h) {
     h->kick(h);
 }
