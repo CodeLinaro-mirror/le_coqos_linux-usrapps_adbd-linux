@@ -175,6 +175,7 @@ static void emulator_socket_accept(int emu_fd, unsigned ev, void *_t)
     std::lock_guard<std::mutex> lock(transport_lock);
     t->fd = fd;
     t->ref_count++;
+    t->online = 1;
 
     if(!adb_thread_create(usb2emulator_write_thread, t)) {
         fatal_errno("cannot create read_transport thread");
@@ -408,6 +409,7 @@ void register_usb_transport(usb_handle* usb, const char* serial,
     D("transport: %p init'ing for usb_handle %p (sn='%s')", t, usb,
       serial ? serial : "");
     init_usb_transport(t, usb, kCsAny);
+    t->online = 0;
 
     if(serial) {
         t->serial = strdup(serial);
@@ -444,4 +446,15 @@ void unregister_usb_transport(usb_handle *usb)
     * Caller might hold handles lock, hence close can't be done here.
     */
     adb_thread_create(usb_close_thread, usb);
+}
+
+// Check if all of the USB transports are connected.
+bool iterate_transports(std::function<bool(const atransport*)> fn) {
+    std::lock_guard<std::mutex> lock(transport_lock);
+    for (const auto& t : transport_list) {
+        if (!fn(t)) {
+            return false;
+        }
+    }
+    return true;
 }

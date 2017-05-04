@@ -302,19 +302,15 @@ void parse_banner(const std::string& banner, atransport* t) {
     if (type == "bootloader") {
         D("setting connection_state to kCsBootloader");
         t->connection_state = kCsBootloader;
-        update_transports();
     } else if (type == "device") {
         D("setting connection_state to kCsDevice");
         t->connection_state = kCsDevice;
-        update_transports();
     } else if (type == "recovery") {
         D("setting connection_state to kCsRecovery");
         t->connection_state = kCsRecovery;
-        update_transports();
     } else if (type == "sideload") {
         D("setting connection_state to kCsSideload");
         t->connection_state = kCsSideload;
-        update_transports();
     } else {
         D("setting connection_state to kCsHost");
         t->connection_state = kCsHost;
@@ -342,6 +338,8 @@ static void handle_new_connection(atransport* t, apacket* p) {
         send_auth_request(t);
     }
 #endif
+
+    update_transports();
 }
 
 void __attribute__((weak)) handle_packet(apacket *p, atransport *t)
