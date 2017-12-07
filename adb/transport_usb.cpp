@@ -44,11 +44,6 @@ static int remote_read(apacket *p, atransport *t)
         }
     }
 
-    if(check_data(p)) {
-        D("remote usb: check_data failed");
-        return -1;
-    }
-
     return 0;
 }
 

@@ -59,7 +59,9 @@ public:
 
     atransport() {
         transport_fde = {};
-        protocol_version = A_VERSION;
+        // Initialize protocol to min version for compatibility with older versions.
+        // Version will be updated post-connect.
+        protocol_version = A_VERSION_MIN;
         max_payload = MAX_PAYLOAD;
     }
 
@@ -202,7 +204,6 @@ int register_vchar_transport(int fd, const char *serial, const char* devpath);
 void unregister_usb_transport(usb_handle* usb);
 
 int check_header(apacket* p, atransport* t);
-int check_data(apacket* p);
 
 /* for MacOS X cleanup */
 void close_usb_devices();
