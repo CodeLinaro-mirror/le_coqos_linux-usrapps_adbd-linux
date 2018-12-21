@@ -29,7 +29,9 @@
 #include <condition_variable>
 #include <vector>
 
+#include <android-base/parseint.h>
 #include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <cutils/sockets.h>
 
 #if !ADB_HOST
@@ -39,6 +41,10 @@
 #include "adb.h"
 #include "adb_io.h"
 #include "adb_utils.h"
+
+#if defined(__linux__)
+#include "vm_sockets.h"
+#endif
 
 #if ADB_HOST
 /* we keep a list of opened transports. The atransport struct knows to which
@@ -223,6 +229,56 @@ static void server_socket_thread(void* arg) {
     D("transport: server_socket_thread() exiting");
 }
 
+static void server_vsock_thread(void *arg) {
+    int serverfd = -1;
+    int port = (int) (uintptr_t) arg;
+
+    adb_thread_setname("server vsock");
+    D("transport: server_vsock_thread() starting");
+    for (;;) {
+        if (serverfd == -1) {
+            serverfd = socket(AF_VSOCK, SOCK_STREAM, 0);
+            if (serverfd == -1) {
+                if (errno == EAFNOSUPPORT || errno == EINVAL || errno == EPROTONOSUPPORT) {
+                    D("vsock: not supported (%s)", strerror(errno));
+                    return;
+                }
+                D("vsock: cannot create socket: %s", strerror(errno));
+                adb_sleep_ms(1000);
+                continue;
+            }
+            struct sockaddr_vm addr;
+            memset(&addr, 0, sizeof(addr));
+            addr.svm_family = AF_VSOCK;
+            addr.svm_port = port;
+            addr.svm_cid = VMADDR_CID_ANY;
+            if (bind(serverfd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr))) {
+                D("vsock: bind() error: %s", strerror(errno));
+                adb_close(serverfd);
+                adb_sleep_ms(1000);
+                continue;
+            }
+            if (listen(serverfd, 4)) {
+                D("vsock: listen() error: %s", strerror(errno));
+                adb_close(serverfd);
+                adb_sleep_ms(1000);
+                continue;
+            }
+        }
+
+        D("vsock: trying to get new connection from %d", port);
+        int fd = adb_socket_accept(serverfd, nullptr, nullptr);
+        if (fd >= 0) {
+            D("server: new connection on fd %d", fd);
+            close_on_exec(fd);
+            std::string serial = android::base::StringPrintf("host-%d", fd);
+            if (register_socket_transport(fd, serial.c_str(), port, 1) != 0) {
+                adb_close(fd);
+            }
+        }
+    }
+}
+
 /* This is relevant only for ADB daemon running inside the emulator. */
 /*
  * Redefine open and write for qemu_pipe.h that contains inlined references
@@ -358,6 +414,10 @@ void local_init(int port)
         func = server_socket_thread;
     }
     debug_name = "server";
+    if (!adb_thread_create(server_vsock_thread, (void *) (uintptr_t) port)) {
+        fatal_errno("cannot create server_vsock_thread");
+    }
+
 #endif // !ADB_HOST
 
     D("transport: local %s init", debug_name);

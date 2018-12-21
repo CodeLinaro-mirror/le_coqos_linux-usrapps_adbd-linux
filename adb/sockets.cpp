@@ -621,6 +621,15 @@ char* skip_host_serial(char* service) {
     if (!strncmp(service, "tcp:", 4) || !strncmp(service, "udp:", 4)) {
         service += 4;
     }
+    if (!strncmp(service, "vsock:", 6)) {
+        // vsock serials are vsock:cid:port, which have an extra colon compared to tcp.
+        char* colon_ptr = strchr(service, ':');
+        if (!colon_ptr) {
+            // Missing CID
+            return nullptr;
+        }
+        service = colon_ptr + 1;
+    }
 
     char* first_colon = strchr(service, ':');
     if (!first_colon) {
