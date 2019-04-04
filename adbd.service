@@ -5,8 +5,9 @@ Before=network.service
 
 [Service]
 Type=simple
+User=root
 ExecStartPre=/sbin/xdg-adbd start
-ExecStart=/bin/bash -c 'ADB_TRACE=1 /sbin/adbd 2> /var/log/adbd.err 1> /var/log/adbd.out'
+ExecStart=/sbin/adbd
 ExecStartPost=/sbin/xdg-adbd enable
 
 ExecStopPost=/sbin/xdg-adbd stop
