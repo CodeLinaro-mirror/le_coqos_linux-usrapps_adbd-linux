@@ -19,6 +19,7 @@
  */
 
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -59,8 +60,6 @@ static int
 start (void)
 {
 	char *serial;
-	const char *device;
-	GDir* udc;
 
 	/* Create gadget */
 	if (!g_file_test (GADGET, G_FILE_TEST_IS_DIR)) /* no usb gadget framework */
@@ -102,6 +101,20 @@ start (void)
 		return error ("failed to create usb-ffs dir");
 	if (mount ("adb", "/dev/usb-ffs/adb", "functionfs", 0, NULL) < 0)
 		return error ("failed to mount functionfs");
+
+	return 0;
+}
+
+static int
+enable (void)
+{
+	const char *device;
+	GDir* udc;
+
+	/* Wait until adbd service start and open endpoint */
+	while (!g_file_test ("/dev/usb-ffs/adb/ep1", G_FILE_TEST_EXISTS))
+		g_usleep (G_USEC_PER_SEC);
+
 	/* Pick the first available USB controller,
 	 * usually this is the one which supports otg.
 	 * TODO:
@@ -134,8 +147,10 @@ int main (int argc, char **argv)
 		return error ("not enough arguments (needs start or stop)");
 	if (g_strcmp0 (argv[1], "start") == 0)
 		return start ();
+	if (g_strcmp0 (argv[1], "enable") == 0)
+		return enable ();
 	if (g_strcmp0 (argv[1], "stop") == 0)
 		return stop ();
 
-	return error ("wrong arguments (needs start or stop)");
+	return error ("wrong arguments (needs start, enable or stop)");
 }
