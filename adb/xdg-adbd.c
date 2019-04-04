@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #include <glib.h>
@@ -55,6 +59,8 @@ static int
 start (void)
 {
 	char *serial;
+	const char *device;
+	GDir* udc;
 
 	/* Create gadget */
 	if (!g_file_test (GADGET, G_FILE_TEST_IS_DIR)) /* no usb gadget framework */
@@ -96,8 +102,18 @@ start (void)
 		return error ("failed to create usb-ffs dir");
 	if (mount ("adb", "/dev/usb-ffs/adb", "functionfs", 0, NULL) < 0)
 		return error ("failed to mount functionfs");
-	//FIXME read from /sys/class/udc/
-	if (write_content (GADGET1 "/UDC", "musb-hdrc.1") < 0)
+	/* Pick the first available USB controller,
+	 * usually this is the one which supports otg.
+	 * TODO:
+	 * Implement more accurate search.
+	 */
+	udc = g_dir_open ("/sys/class/udc", 0, NULL);
+	if (!udc)
+		return error ("failed to open /sys/class/udc");
+	device = g_dir_read_name (udc);
+	if (!device && !g_strcmp0(device, ".") && !g_strcmp0(device, ".."))
+		return error ("cannot get udc device name");
+	if (write_content (GADGET1 "/UDC", device) < 0)
 		return error ("failed to enable UDC");
 
 	return 0;
