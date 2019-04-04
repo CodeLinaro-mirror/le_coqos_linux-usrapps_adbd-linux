@@ -135,10 +135,38 @@ enable (void)
 static int
 stop (void)
 {
-	if (!g_file_test (GADGET, G_FILE_TEST_IS_DIR))
-                return 0;
+	if (!g_file_test (GADGET1, G_FILE_TEST_IS_DIR))
+		return 0;
 
-	return 1;
+	if (write_content (GADGET1 "/UDC", "") < 0)
+		return error ("failed to disable UDC");
+
+	if (umount ("/dev/usb-ffs/adb") < 0)
+		return error ("failed to umount functionfs");
+	if ((g_rmdir ("/dev/usb-ffs/adb") < 0) || (g_rmdir ("/dev/usb-ffs") < 0))
+		return error ("failed to remove usb-ffs dir");
+
+	/* Remove the configurations */
+	if (g_unlink (GADGET1 "/configs/c.1/f1"))
+		return error ("failed to unlink function");
+	if (g_rmdir (GADGET1 "/configs/c.1/strings/0x409") < 0)
+		return error ("failed to remove config1 strings dir");
+	if (g_rmdir (GADGET1 "/configs/c.1") < 0)
+		return error ("failed to remove config1 dir");
+
+	/* Remove function */
+	if (g_rmdir (GADGET1 "/functions/ffs.adb") < 0)
+		return error ("failed to remove functions");
+
+	/* Remove gadget strings */
+	if (g_rmdir (GADGET1 "/strings/0x409") < 0)
+		return error ("failed to remove gadget strings");
+
+	/* Remove gadget */
+	if (g_rmdir (GADGET1) < 0)
+		return error ("failed to remove gadget");
+
+	return 0;
 }
 
 int main (int argc, char **argv)

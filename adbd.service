@@ -9,7 +9,7 @@ ExecStartPre=/sbin/xdg-adbd start
 ExecStart=/bin/bash -c 'ADB_TRACE=1 /sbin/adbd 2> /var/log/adbd.err 1> /var/log/adbd.out'
 ExecStartPost=/sbin/xdg-adbd enable
 
-ExecStopPost=/bin/umount /dev/usb-ffs/adb
+ExecStopPost=/sbin/xdg-adbd stop
 
 [Install]
 WantedBy=basic.target
