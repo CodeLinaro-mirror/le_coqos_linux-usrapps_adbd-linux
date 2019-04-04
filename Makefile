@@ -47,7 +47,7 @@ install: all
 	install -d -m 0755 $(DESTDIR)$(sbindir)
 	install -D -m 0755 adb/adbd $(DESTDIR)$(sbindir)
 	install -D -m 0755 adb/xdg-adbd $(DESTDIR)$(sbindir)
-	install -d -m 0755 $(DESTDIR)$(prefix)/lib/systemd/system/
-	install -D -m 0644 $(top_srcdir)/adbd.service $(DESTDIR)$(prefix)/lib/systemd/system/
+	install -d -m 0755 $(DESTDIR)$(sysconfdir)/systemd/system/
+	install -D -m 0644 $(top_srcdir)/adbd.service $(DESTDIR)$(sysconfdir)/systemd/system/
 
 .PHONY: subdirs
