@@ -33,6 +33,8 @@
 #define VENDOR   "0x18d1"
 #define PRODUCT  "0x4E26"
 
+static unsigned int trim_zeros = 1;
+
 static int
 error (const char *msg)
 {
@@ -60,6 +62,7 @@ static int
 start (void)
 {
 	char *serial;
+	char *buf;
 
 	/* Create gadget */
 	if (!g_file_test (GADGET, G_FILE_TEST_IS_DIR)) /* no usb gadget framework */
@@ -74,11 +77,15 @@ start (void)
 	/* Create English strings and add random deviceID */
 	if (g_mkdir_with_parents (GADGET1 "/strings/0x409", 0755) < 0)
 		return error ("failed to write English strings");
-	if (!g_file_get_contents ("/etc/machine-id", &serial, NULL, NULL))
+	if (!g_file_get_contents ("/etc/machine-id", &buf, NULL, NULL))
 		return error ("failed to read machine ID");
+	serial = buf;
+	if (trim_zeros)
+		while ((serial[0] == '0') && (serial[1] != '\0'))
+			serial++;
 	if (write_content (GADGET1 "/strings/0x409/serialnumber", serial) < 0)
 		return error ("failed to write serial number");
-	g_free (serial);
+	g_free (buf);
 	/* Product info in English */
 	if (write_content (GADGET1 "/strings/0x409/manufacturer", "Freedesktop.org") < 0)
 		return error ("failed to write manufacturer");
@@ -171,10 +178,15 @@ stop (void)
 
 int main (int argc, char **argv)
 {
+	const char *env;
+
 	if (argc < 2)
 		return error ("not enough arguments (needs start or stop)");
-	if (g_strcmp0 (argv[1], "start") == 0)
+	if (g_strcmp0 (argv[1], "start") == 0) {
+		if ((env = g_getenv ("ADB_RAW_SERIAL")) && !g_strcmp0 (env, "1"))
+			trim_zeros = 0;
 		return start ();
+	}
 	if (g_strcmp0 (argv[1], "enable") == 0)
 		return enable ();
 	if (g_strcmp0 (argv[1], "stop") == 0)
