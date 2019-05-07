@@ -40,7 +40,6 @@ LOCAL_SRC_FILES += \
     framebuffer_service.cpp \
     remount_service.cpp \
     set_verity_enable_state_service.cpp \
-    daemon/main.cpp \
     daemon/usb.cpp
 
 
@@ -77,11 +76,14 @@ CFLAGS= $(OPT_CFLAGS) $(LOCAL_CFLAGS) $(LOCAL_INCLUDES)
 	${CC} -g -c -fPIC $(CFLAGS) $(LFLAGS) $< -o $@
 	#gcc -g -c -fPIC $(CFLAGS) $(LFLAGS) $< -o $@
 
-all: $(LOCAL_MODULE) xdg-adbd
+all: $(LOCAL_MODULE) xdg-adbd adbd-relay
 
-$(LOCAL_MODULE): $(OBJS)
+$(LOCAL_MODULE): $(OBJS) daemon/main.o
 	${CXX} -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
 	#g++ -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
+
+adbd-relay: $(OBJS) relay/transport_local_client.o relay/main.o
+	${CXX} -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
 
 xdg-adbd: xdg-adbd.c
 	${CC} -o $@ $< $(CFLAGS) $(LFLAGS) `pkg-config --libs --cflags glib-2.0`
