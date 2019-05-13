@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #define TRACE_TAG USB
@@ -60,6 +64,7 @@ struct usb_handle {
     int fd = -1;
     unsigned char ep_in;
     unsigned char ep_out;
+    int interface_id;
 
     unsigned zero_mask;
     unsigned writeable = 1;
@@ -84,10 +89,10 @@ struct usb_handle {
 static auto& g_usb_handles_mutex = *new std::mutex();
 static auto& g_usb_handles = *new std::list<usb_handle*>();
 
-static int is_known_device(const char* dev_name) {
+static int is_known_device(const char* dev_name, int interface) {
     std::lock_guard<std::mutex> lock(g_usb_handles_mutex);
     for (usb_handle* usb : g_usb_handles) {
-        if (usb->path == dev_name) {
+        if ((usb->path == dev_name) && (usb->interface_id == interface)) {
             // set mark flag to indicate this device is still alive
             usb->mark = true;
             return 1;
@@ -145,9 +150,6 @@ static void find_usb_device(const std::string& base,
             if (contains_non_digit(de->d_name)) continue;
 
             std::string dev_name = bus_name + "/" + de->d_name;
-            if (is_known_device(dev_name.c_str())) {
-                continue;
-            }
 
             int fd = unix_open(dev_name.c_str(), O_RDONLY | O_CLOEXEC);
             if (fd == -1) {
@@ -197,6 +199,10 @@ static void find_usb_device(const std::string& base,
                     if (length != USB_DT_INTERFACE_SIZE) {
                         D("interface descriptor has wrong size");
                         break;
+                    }
+
+                    if (is_known_device(dev_name.c_str(), interface->bInterfaceNumber)) {
+                        continue;
                     }
 
                     DBGX("bInterfaceClass: %d,  bInterfaceSubClass: %d,"
@@ -281,7 +287,6 @@ static void find_usb_device(const std::string& base,
                         register_device_callback(dev_name.c_str(), devpath,
                                 local_ep_in, local_ep_out,
                                 interface->bInterfaceNumber, device->iSerialNumber, zero_mask);
-                        break;
                     }
                 } else {
                     bufptr += length;
@@ -502,6 +507,12 @@ static void register_device(const char* dev_name, const char* dev_path,
                             unsigned char ep_in, unsigned char ep_out,
                             int interface, int serial_index,
                             unsigned zero_mask) {
+    // If USB device provide more then one adb function, that device has a
+    // multiple OS running as virtual machine or in container. The adb interfaces
+    // following after first enumerated interface related to guest VM's, so prefix
+    // serial number with VM id to distinguish them.
+    unsigned vm_id = 0;
+
     // Since Linux will not reassign the device ID (and dev_name) as long as the
     // device is open, we can add to the list here once we open it and remove
     // from the list when we're finally closed and everything will work out
@@ -513,7 +524,10 @@ static void register_device(const char* dev_name, const char* dev_path,
         std::lock_guard<std::mutex> lock(g_usb_handles_mutex);
         for (usb_handle* usb: g_usb_handles) {
             if (usb->path == dev_name) {
-                return;
+                vm_id++;
+                if (usb->interface_id == interface) {
+                    return;
+                }
             }
         }
     }
@@ -524,6 +538,7 @@ static void register_device(const char* dev_name, const char* dev_path,
     usb->ep_in = ep_in;
     usb->ep_out = ep_out;
     usb->zero_mask = zero_mask;
+    usb->interface_id = interface;
 
     // Initialize mark so we don't get garbage collected after the device scan.
     usb->mark = true;
@@ -561,6 +576,9 @@ static void register_device(const char* dev_name, const char* dev_path,
         serial = "";
     }
     serial = android::base::Trim(serial);
+    if (vm_id) {
+        serial = android::base::StringPrintf("%s-vm%u", serial.c_str(), vm_id);
+    }
 
     // Add to the end of the active handles.
     usb_handle* done_usb = usb.release();
