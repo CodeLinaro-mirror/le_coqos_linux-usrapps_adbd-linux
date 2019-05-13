@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #define TRACE_TAG ADB
@@ -201,6 +205,10 @@ int adbd_main(int server_port) {
     property_get("service.adb.tcp.port", prop_port, "");
     if (prop_port[0] == '\0') {
         property_get("persist.adb.tcp.port", prop_port, "");
+    }
+
+    if (!is_usb) {
+        vchar_init();
     }
 
     int port;

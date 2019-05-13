@@ -185,7 +185,11 @@ int main(int argc, char** argv) {
     }
 
     // Initialize local transport
-    local_client_init(host, port);
+    if (!host) {
+        vchar_init();
+    } else {
+        local_client_init(host, port);
+    }
 
     // Initialize USB.
     usb_init();

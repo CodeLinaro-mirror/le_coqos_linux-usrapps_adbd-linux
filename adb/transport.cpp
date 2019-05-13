@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #define TRACE_TAG TRANSPORT
@@ -932,6 +936,50 @@ void close_usb_devices() {
     }
 }
 #endif // ADB_HOST
+
+int register_vchar_transport(int fd, const char *serial, const char* devpath) {
+    atransport* t = new atransport();
+
+    if (!serial) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "T-%p", t);
+        serial = buf;
+    }
+
+    D("transport: %s init'ing for fd %d", serial, fd);
+    init_vchar_transport(t, fd);
+
+    if (devpath) {
+        t->devpath = strdup(devpath);
+    }
+
+    std::unique_lock<std::mutex> lock(transport_lock);
+    for (const auto& transport : pending_list) {
+        if (transport->serial && strcmp(serial, transport->serial) == 0) {
+            VLOG(TRANSPORT) << "socket transport " << transport->serial
+                << " is already in pending_list and fails to register";
+            delete t;
+            return -1;
+        }
+    }
+
+    for (const auto& transport : transport_list) {
+        if (transport->serial && strcmp(serial, transport->serial) == 0) {
+            VLOG(TRANSPORT) << "socket transport " << transport->serial
+                << " is already in transport_list and fails to register";
+            delete t;
+            return -1;
+        }
+    }
+
+    pending_list.push_front(t);
+    t->serial = strdup(serial);
+
+    lock.unlock();
+
+    register_transport(t);
+    return 0;
+}
 
 int register_socket_transport(int s, const char *serial, int port, int local) {
     atransport* t = new atransport();

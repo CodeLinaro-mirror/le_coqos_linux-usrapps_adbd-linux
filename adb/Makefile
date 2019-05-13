@@ -22,6 +22,7 @@ LIBADB_SRC_FILES := \
     transport.cpp \
     transport_local.cpp \
     transport_usb.cpp \
+    transport_vchar.cpp \
     log-non-android.cpp
 
 LIBADB_linux_SRC_FILES := \
