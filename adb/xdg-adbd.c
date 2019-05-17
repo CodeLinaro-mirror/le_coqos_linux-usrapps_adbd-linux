@@ -60,6 +60,51 @@ write_content (const char *filename,
 	return ret;
 }
 
+static int
+shutdown_udc (void)
+{
+	char *tmp = NULL;
+	int ret = 0;
+
+	if (g_file_get_contents (GADGET1 "/UDC", &tmp, NULL, NULL) &&
+	    (strlen (tmp) > 1)) {
+		ret = write_content (GADGET1 "/UDC", "\n");
+		ret = (ret == 1) ? 0 : -1;
+	}
+
+	g_free (tmp);
+	return ret;
+}
+
+static gboolean
+is_last_usb_function (void)
+{
+	GDir* func_dir;
+	const char *entry;
+	gboolean ret = TRUE;
+
+	func_dir = g_dir_open (GADGET1 "/functions", 0, NULL);
+	if (!func_dir)
+		return ret;
+
+	/* check if in USB gadget function directory exist any 'ffs.*'
+	 * directory beside current one.
+	 */
+	do {
+		entry = g_dir_read_name (func_dir);
+
+		if (entry &&
+		    (strlen (entry) > 4) &&
+		    g_strcmp0 (&entry[4], ffs_name)) {
+			ret = FALSE;
+			break;
+		}
+	} while (entry);
+
+	g_dir_close (func_dir);
+	return ret;
+}
+
 /* Based upon
  * https://wiki.linaro.org/LMG/Kernel/AndroidConfigFSGadgets#ADB_gadget_configuration */
 static int
@@ -117,19 +162,21 @@ start (void)
 }
 
 static int
-enable (void)
+enable (gboolean wait)
 {
 	const char *device;
 	GDir* udc;
 	char *buf;
 
-	buf = g_strdup_printf ("%s/ep1", ffs_path);
+	if (wait) {
+		buf = g_strdup_printf ("%s/ep1", ffs_path);
 
-	/* Wait until adbd service start and open endpoint */
-	while (!g_file_test (buf, G_FILE_TEST_EXISTS))
-		g_usleep (G_USEC_PER_SEC);
+		/* Wait until adbd service start and open endpoint */
+		while (!g_file_test (buf, G_FILE_TEST_EXISTS))
+			g_usleep (G_USEC_PER_SEC);
 
-	g_free (buf);
+		g_free (buf);
+	}
 	/* Pick the first available USB controller,
 	 * usually this is the one which supports otg.
 	 * TODO:
@@ -141,6 +188,11 @@ enable (void)
 	device = g_dir_read_name (udc);
 	if (!device && !g_strcmp0(device, ".") && !g_strcmp0(device, ".."))
 		return error ("cannot get udc device name");
+
+	/* if device already enabled - disable it first */
+	if (shutdown_udc())
+		return error ("can't disable UDC");
+
 	if (write_content (GADGET1 "/UDC", device) < 0)
 		return error ("failed to enable UDC");
 
@@ -150,10 +202,12 @@ enable (void)
 static int
 stop (void)
 {
+	gboolean is_last = is_last_usb_function();
+
 	if (!g_file_test (GADGET1, G_FILE_TEST_IS_DIR))
 		return 0;
 
-	if (write_content (GADGET1 "/UDC", "") < 0)
+	if (shutdown_udc())
 		return error ("failed to disable UDC");
 
 	if (umount (ffs_path) < 0)
@@ -164,22 +218,32 @@ stop (void)
 	/* Remove the configurations */
 	if (g_unlink (usb_conf_link))
 		return error ("failed to unlink function");
-	if (g_rmdir (GADGET1 "/configs/c.1/strings/0x409") < 0)
-		return error ("failed to remove config1 strings dir");
-	if (g_rmdir (GADGET1 "/configs/c.1") < 0)
-		return error ("failed to remove config1 dir");
+
+	if (is_last) {
+		if (g_rmdir (GADGET1 "/configs/c.1/strings/0x409") < 0)
+			return error ("failed to remove config1 strings dir");
+		if (g_rmdir (GADGET1 "/configs/c.1") < 0)
+			return error ("failed to remove config1 dir");
+	}
 
 	/* Remove function */
 	if (g_rmdir (usb_func_path) < 0)
 		return error ("failed to remove functions");
 
-	/* Remove gadget strings */
-	if (g_rmdir (GADGET1 "/strings/0x409") < 0)
-		return error ("failed to remove gadget strings");
+	if (is_last) {
+		/* Remove gadget strings */
+		if (g_rmdir (GADGET1 "/strings/0x409") < 0)
+			return error ("failed to remove gadget strings");
 
-	/* Remove gadget */
-	if (g_rmdir (GADGET1) < 0)
-		return error ("failed to remove gadget");
+		/* Remove gadget */
+		if (g_rmdir (GADGET1) < 0)
+			return error ("failed to remove gadget");
+	} else {
+		/* If current USB function wasn't the last re-enable USB gadget
+		 * before leave to let another functions continue to work
+		 */
+		enable (FALSE);
+	}
 
 	return 0;
 }
@@ -207,7 +271,7 @@ int main (int argc, char **argv)
 		return start ();
 	}
 	if (g_strcmp0 (argv[1], "enable") == 0)
-		return enable ();
+		return enable (TRUE);
 	if (g_strcmp0 (argv[1], "stop") == 0)
 		return stop ();
 
