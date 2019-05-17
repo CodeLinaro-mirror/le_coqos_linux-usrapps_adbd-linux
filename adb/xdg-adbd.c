@@ -34,6 +34,10 @@
 #define PRODUCT  "0x4E26"
 
 static unsigned int trim_zeros = 1;
+static const char* ffs_path;
+static const char* ffs_name;
+static const char* usb_func_path;
+static const char* usb_conf_link;
 
 static int
 error (const char *msg)
@@ -98,15 +102,15 @@ start (void)
 		return error ("failed to name configuration");
 	//FIXME MaxPower
 	/* Create Adb FunctionFS function */
-	if (g_mkdir_with_parents (GADGET1 "/functions/ffs.adb", 0755) < 0)
+	if (g_mkdir_with_parents (usb_func_path, 0755) < 0)
 		return error ("failed create functions dir");
 	/* And link it to the gadget configuration */
-	if (symlink (GADGET1 "/functions/ffs.adb", GADGET1 "/configs/c.1/f1") < 0)
+	if (symlink (usb_func_path, usb_conf_link) < 0)
 		return error ("failed to create configuration link");
 	/* Start adbd application */
-	if (g_mkdir_with_parents ("/dev/usb-ffs/adb", 0755) < 0)
+	if (g_mkdir_with_parents (ffs_path, 0755) < 0)
 		return error ("failed to create usb-ffs dir");
-	if (mount ("adb", "/dev/usb-ffs/adb", "functionfs", 0, NULL) < 0)
+	if (mount (ffs_name, ffs_path, "functionfs", 0, NULL) < 0)
 		return error ("failed to mount functionfs");
 
 	return 0;
@@ -117,11 +121,15 @@ enable (void)
 {
 	const char *device;
 	GDir* udc;
+	char *buf;
+
+	buf = g_strdup_printf ("%s/ep1", ffs_path);
 
 	/* Wait until adbd service start and open endpoint */
-	while (!g_file_test ("/dev/usb-ffs/adb/ep1", G_FILE_TEST_EXISTS))
+	while (!g_file_test (buf, G_FILE_TEST_EXISTS))
 		g_usleep (G_USEC_PER_SEC);
 
+	g_free (buf);
 	/* Pick the first available USB controller,
 	 * usually this is the one which supports otg.
 	 * TODO:
@@ -148,13 +156,13 @@ stop (void)
 	if (write_content (GADGET1 "/UDC", "") < 0)
 		return error ("failed to disable UDC");
 
-	if (umount ("/dev/usb-ffs/adb") < 0)
+	if (umount (ffs_path) < 0)
 		return error ("failed to umount functionfs");
-	if ((g_rmdir ("/dev/usb-ffs/adb") < 0) || (g_rmdir ("/dev/usb-ffs") < 0))
+	if (g_rmdir (ffs_path) < 0)
 		return error ("failed to remove usb-ffs dir");
 
 	/* Remove the configurations */
-	if (g_unlink (GADGET1 "/configs/c.1/f1"))
+	if (g_unlink (usb_conf_link))
 		return error ("failed to unlink function");
 	if (g_rmdir (GADGET1 "/configs/c.1/strings/0x409") < 0)
 		return error ("failed to remove config1 strings dir");
@@ -162,7 +170,7 @@ stop (void)
 		return error ("failed to remove config1 dir");
 
 	/* Remove function */
-	if (g_rmdir (GADGET1 "/functions/ffs.adb") < 0)
+	if (g_rmdir (usb_func_path) < 0)
 		return error ("failed to remove functions");
 
 	/* Remove gadget strings */
@@ -179,6 +187,17 @@ stop (void)
 int main (int argc, char **argv)
 {
 	const char *env;
+
+	ffs_path = g_getenv ("ADB_USB_FFS_PATH");
+	if (!ffs_path)
+		ffs_path = "/dev/usb-ffs/adb";
+
+	ffs_name = g_getenv ("ADB_USB_FFS_NAME");
+	if (!ffs_name)
+		ffs_name = "adb";
+
+	usb_func_path = g_strdup_printf ("%s/functions/ffs.%s", GADGET1, ffs_name);
+	usb_conf_link = g_strdup_printf ("%s/configs/c.1/ffs.%s", GADGET1, ffs_name);
 
 	if (argc < 2)
 		return error ("not enough arguments (needs start or stop)");

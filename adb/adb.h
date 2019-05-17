@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #ifndef __ADB_H
@@ -217,7 +221,15 @@ extern int SHELL_EXIT_NOTIFY_FD;
 
 #if !ADB_HOST
 #define USB_FFS_ADB_PATH  "/dev/usb-ffs/adb/"
-#define USB_FFS_ADB_EP(x) USB_FFS_ADB_PATH#x
+
+#define USB_FFS_ADB_EP(x) ({ \
+                const char *ffs_path = getenv("ADB_USB_FFS_PATH"); \
+                static std::string ep; \
+                if (!ffs_path) \
+                    ffs_path = USB_FFS_ADB_PATH; \
+                if (ep.empty()) \
+                    ep = android::base::StringPrintf("%s/%s", ffs_path, #x); \
+                ep.c_str(); })
 
 #define USB_FFS_ADB_EP0   USB_FFS_ADB_EP(ep0)
 #define USB_FFS_ADB_OUT   USB_FFS_ADB_EP(ep1)
