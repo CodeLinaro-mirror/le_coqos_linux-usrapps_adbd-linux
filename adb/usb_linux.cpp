@@ -524,7 +524,12 @@ static void register_device(const char* dev_name, const char* dev_path,
         std::lock_guard<std::mutex> lock(g_usb_handles_mutex);
         for (usb_handle* usb: g_usb_handles) {
             if (usb->path == dev_name) {
-                vm_id++;
+                // The VM id order should follow USB device interface order.
+                // In case device with lower id re-discovered it should keep the same VM id.
+                if (usb->interface_id < interface) {
+                    vm_id++;
+                }
+
                 if (usb->interface_id == interface) {
                     return;
                 }
