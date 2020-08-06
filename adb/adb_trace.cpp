@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #include "sysdeps.h"
@@ -30,7 +34,7 @@
 #include <cutils/properties.h>
 #endif
 
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
 const char* adb_device_banner = "device";
 static android::base::LogdLogger gLogdLogger;
 #else
@@ -41,13 +45,13 @@ void AdbLogger(android::base::LogId id, android::base::LogSeverity severity,
                const char* tag, const char* file, unsigned int line,
                const char* message) {
     android::base::StderrLogger(id, severity, tag, file, line, message);
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
     gLogdLogger(id, severity, tag, file, line, message);
 #endif
 }
 
 
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
 static std::string get_log_file_name() {
     struct tm now;
     time_t t;
@@ -88,7 +92,7 @@ std::string get_trace_setting_from_env() {
     return std::string(setting);
 }
 
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
 std::string get_trace_setting_from_prop() {
     char buf[PROPERTY_VALUE_MAX];
     property_get("persist.adb.trace_mask", buf, "");
@@ -97,7 +101,7 @@ std::string get_trace_setting_from_prop() {
 #endif
 
 std::string get_trace_setting() {
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
     return get_trace_setting_from_prop();
 #else
     return get_trace_setting_from_env();
@@ -153,7 +157,7 @@ static void setup_trace_mask() {
 }
 
 void adb_trace_init(char** argv) {
-#if !defined(ADB_HOST) && defined(__ANDROID__)
+#if !ADB_HOST && defined(__ANDROID__)
     // Don't open log file if no tracing, since this will block
     // the crypto unmount of /data
     if (!get_trace_setting().empty()) {
