@@ -161,11 +161,45 @@ start (void)
 	return 0;
 }
 
+static const char *
+find_udc ()
+{
+	const char *device;
+
+	device = g_getenv ("ADB_USB_UDC_NAME");
+	if (device) {
+		char *path = g_strdup_printf ("/sys/class/udc/%s", device);
+		if (!g_file_test (path, G_FILE_TEST_IS_DIR)) {
+			g_printerr ("User specified UDC '%s' does not exist\n", device);
+			device = NULL;
+		}
+		g_free (path);
+		if (device)
+			device = g_strdup (device);
+	} else {
+		/* Pick the first available USB controller,
+		* usually this is the one which supports otg.
+		* TODO:
+		* Implement more accurate search.
+		*/
+		GDir *udc = g_dir_open ("/sys/class/udc", 0, NULL);
+		if (!udc)
+			g_printerr ("Failed to open /sys/class/udc");
+		device = g_dir_read_name (udc);
+		if (device)
+			device = g_strdup (device);
+		else
+			g_printerr ("cannot get udc device name");
+		g_dir_close (udc);
+	}
+
+	return device;
+}
+
 static int
 enable (gboolean wait)
 {
 	const char *device;
-	GDir* udc;
 	char *buf;
 	int err = 0;
 
@@ -178,19 +212,9 @@ enable (gboolean wait)
 
 		g_free (buf);
 	}
-	/* Pick the first available USB controller,
-	 * usually this is the one which supports otg.
-	 * TODO:
-	 * Implement more accurate search.
-	 */
-	udc = g_dir_open ("/sys/class/udc", 0, NULL);
-	if (!udc)
-		return error ("failed to open /sys/class/udc");
-	device = g_dir_read_name (udc);
-	if (!device) {
-		err = error ("cannot get udc device name");
-		goto error;
-	}
+	device = find_udc ();
+	if (!device)
+		return error ("cannot get udc device name");
 
 	/* if device already enabled - disable it first */
 	if (shutdown_udc()) {
@@ -202,7 +226,7 @@ enable (gboolean wait)
 		err = error ("failed to enable UDC");
 
 error:
-	g_dir_close (udc);
+	g_free (device);
 	return err;
 }
 
