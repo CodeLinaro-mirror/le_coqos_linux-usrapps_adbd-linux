@@ -167,6 +167,7 @@ enable (gboolean wait)
 	const char *device;
 	GDir* udc;
 	char *buf;
+	int err = 0;
 
 	if (wait) {
 		buf = g_strdup_printf ("%s/ep1", ffs_path);
@@ -186,17 +187,23 @@ enable (gboolean wait)
 	if (!udc)
 		return error ("failed to open /sys/class/udc");
 	device = g_dir_read_name (udc);
-	if (!device)
-		return error ("cannot get udc device name");
+	if (!device) {
+		err = error ("cannot get udc device name");
+		goto error;
+	}
 
 	/* if device already enabled - disable it first */
-	if (shutdown_udc())
-		return error ("can't disable UDC");
+	if (shutdown_udc()) {
+		err = error ("can't disable UDC");
+		goto error;
+	}
 
 	if (write_content (GADGET1 "/UDC", device) < 0)
-		return error ("failed to enable UDC");
+		err = error ("failed to enable UDC");
 
-	return 0;
+error:
+	g_dir_close (udc);
+	return err;
 }
 
 static int
