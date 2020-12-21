@@ -186,7 +186,7 @@ enable (gboolean wait)
 	if (!udc)
 		return error ("failed to open /sys/class/udc");
 	device = g_dir_read_name (udc);
-	if (!device && !g_strcmp0(device, ".") && !g_strcmp0(device, ".."))
+	if (!device)
 		return error ("cannot get udc device name");
 
 	/* if device already enabled - disable it first */
