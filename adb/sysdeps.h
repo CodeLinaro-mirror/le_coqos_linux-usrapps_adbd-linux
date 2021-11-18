@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 /* this file contains system-dependent definitions used by ADB
@@ -60,6 +64,11 @@
 #undef ADB_FORMAT_ARCHETYPE
 #define ADB_FORMAT_ARCHETYPE gnu_printf
 #endif
+#endif
+
+#ifdef __GNUC__
+#define _Nonnull
+#define _Nullable
 #endif
 
 #ifdef _WIN32

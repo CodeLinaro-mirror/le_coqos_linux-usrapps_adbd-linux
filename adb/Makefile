@@ -56,12 +56,6 @@ LOCAL_INCLUDES := -I$(top_srcdir)/include -I$(top_srcdir)/base/include/ -I$(top_
 
 LOCAL_MODULE := adbd
 
-LOCAL_FORCE_STATIC_EXECUTABLE := true
-LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT_SBIN)
-LOCAL_UNSTRIPPED_PATH := $(TARGET_ROOT_OUT_SBIN_UNSTRIPPED)
-
-LOCAL_STATIC_LIBRARIES := libcutils libc
-
 ################################
 
 OBJS = $(LOCAL_SRC_FILES:.cpp=.o)
@@ -70,25 +64,21 @@ CFLAGS= $(OPT_CFLAGS) $(LOCAL_CFLAGS) $(LOCAL_INCLUDES)
 
 %.o: %.cpp
 	${CXX} -g -c -fPIC $(CXXFLAGS) $(LFLAGS) $< -o $@
-	#g++ -g -c -fPIC $(CXXFLAGS) $(LFLAGS) $< -o $@
 
 %.o: %.c
 	${CC} -g -c -fPIC $(CFLAGS) $(LFLAGS) $< -o $@
-	#gcc -g -c -fPIC $(CFLAGS) $(LFLAGS) $< -o $@
 
 all: $(LOCAL_MODULE) xdg-adbd adbd-relay
 
 $(LOCAL_MODULE): $(OBJS) daemon/main.o
-	${CXX} -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
-	#g++ -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
+	${CXX} -fPIC $(CXXFLAGS) $^ -L $(top_srcdir)/libcutils -L $(top_srcdir)/base -L $(top_srcdir)/libcrypto_utils -lbase -lcutils -lcrypto_utils -lpthread -lresolv -lcrypto -lssl -lutil -o $@
 
 adbd-relay: $(OBJS) relay/transport_local_client.o relay/main.o
-	${CXX} -fPIC $(CXXFLAGS) $^ -L ../libcutils/*.o ../base/*.o ../libcrypto_utils/*.o -lpthread -lresolv -lcrypto -lssl -lutil -o $@
+	${CXX} -fPIC $(CXXFLAGS) $^ -L $(top_srcdir)/libcutils -L $(top_srcdir)/base -L $(top_srcdir)/libcrypto_utils -lbase -lcutils -lcrypto_utils -lpthread -lresolv -lcrypto -lssl -lutil -o $@
 
 xdg-adbd: xdg-adbd.c
 	${CC} -o $@ $< $(CFLAGS) $(LFLAGS) `pkg-config --libs --cflags glib-2.0`
-	#gcc -o $@ $< $(CFLAGS) $(LFLAGS) `pkg-config --libs --cflags glib-2.0`
 
 clean:
-	rm -f $(LOCAL_MODULE) xdg-adbd *.o daemon/*.o
+	rm -f $(LOCAL_MODULE) xdg-adbd adbd-relay *.o daemon/*.o relay/*.o
 
