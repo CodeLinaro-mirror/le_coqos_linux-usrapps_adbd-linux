@@ -5,3 +5,4 @@
 adb/adbd
 adb/xdg-adbd
 adb/adbd-relay
+adb/usb2tcp/adb-usb2tcp

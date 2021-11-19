@@ -9,7 +9,7 @@ SUBDIRS= \
 	libcrypto_utils \
 	libcutils
 
-all: adb/adbd adbd.service
+all: adb/adbd adbd.service adb-usb2tcp
 
 makefiles:
 	@ts=$(top_srcdir); \
@@ -37,16 +37,21 @@ libcrypto_utils/libcrypto_utils.a: subdirs libcrypto_utils/android_pubkey.c
 adb/adbd adb/xdg-adbd: subdirs libcutils/libcutils.a base/libbase.a libcrypto_utils/libcrypto_utils.a $(top_srcdir)/adb/*.cpp adb/xdg-adbd.c
 	$(MAKE) -C adb
 
+adb-usb2tcp: subdirs libcutils/libcutils.a base/libbase.a $(top_srcdir)/adb/*.cpp $(top_srcdir)/adb/usb2tcp/*.cpp
+	$(MAKE) -C adb/usb2tcp
+
 clean: subdirs
 	$(MAKE) -C libcutils clean
 	$(MAKE) -C base clean
 	$(MAKE) -C libcrypto_utils clean
 	$(MAKE) -C adb clean
+	$(MAKE) -C adb/usb2tcp clean
 
 install: all
 	install -d -m 0755 $(DESTDIR)$(sbindir)
 	install -D -m 0755 adb/adbd $(DESTDIR)$(sbindir)
 	install -D -m 0755 adb/adbd-relay $(DESTDIR)$(sbindir)
+	install -D -m 0755 adb/usb2tcp/adbd-usb2tcp $(DESTDIR)$(sbindir)
 	install -D -m 0755 adb/xdg-adbd $(DESTDIR)$(sbindir)
 	install -d -m 0755 $(DESTDIR)$(sysconfdir)/systemd/system/
 	install -D -m 0644 $(top_srcdir)/adbd.service $(DESTDIR)$(sysconfdir)/systemd/system/
