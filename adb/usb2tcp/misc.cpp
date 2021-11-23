@@ -37,6 +37,31 @@ void fatal_errno(const char* fmt, ...) {
     abort();
 }
 
+apacket* get_apacket(void)
+{
+    apacket* p = reinterpret_cast<apacket*>(malloc(sizeof(apacket)));
+    if (p == nullptr) {
+      fatal_errno("failed to allocate an apacket");
+    }
+
+    memset(p, 0, sizeof(apacket) - MAX_PAYLOAD);
+    return p;
+}
+
+void put_apacket(apacket *p)
+{
+    free(p);
+}
+
+void atransport::Kick() {
+    if (!kicked_) {
+        kicked_ = true;
+        CHECK(kick_func_ != nullptr);
+        kick_func_(this);
+    }
+}
+
+/* needed by adb_client.cpp */
 FeatureSet StringToFeatureSet(const std::string& features_string) {
     if (features_string.empty()) {
         return FeatureSet();
@@ -46,10 +71,12 @@ FeatureSet StringToFeatureSet(const std::string& features_string) {
     return FeatureSet(names.begin(), names.end());
 }
 
+/* needed by check_header() */
 size_t atransport::get_max_payload() const {
-    return max_payload;
+    return MAX_PAYLOAD;
 }
 
+/* needed by transport_usb.cpp and transport_exp.cpp */
 int check_header(apacket *p, atransport *t)
 {
     if(p->msg.magic != (p->msg.command ^ 0xffffffff)) {

@@ -32,7 +32,8 @@ HOST_SRC_FILES := \
 
 LOCAL_SRC_FILES := \
     main.cpp \
-    misc.cpp
+    misc.cpp \
+    transport_exporter.cpp
 
 OBJS := $(notdir $(HOST_SRC_FILES:.cpp=.o))
 OBJS += $(LOCAL_SRC_FILES:.cpp=.o)

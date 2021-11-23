@@ -20,19 +20,6 @@ std::string adb_version() {
                                        ADB_SERVER_VERSION, ADB_REVISION);
 }
 
-/* Functions invoked by usb_linux.cpp on device hot-plug/unplug */
-
-void register_usb_transport(usb_handle* usb, const char* serial,
-                            const char* devpath, unsigned writeable)
-{
-
-}
-
-void unregister_usb_transport(usb_handle *usb)
-{
-
-}
-
 int usage() {
     fprintf(stderr, "%s\n", adb_version().c_str());
     fprintf(stderr,
@@ -107,6 +94,7 @@ int main(int argc, char** argv)
     adb_set_tcp_specifics(server_port);
 
     signal(SIGPIPE, SIG_IGN);
+    init_transport_registration();
 
     usb_init();
     D("USB initialized");
