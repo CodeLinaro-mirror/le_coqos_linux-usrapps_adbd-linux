@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <list>
 #include <mutex>
+#include <unordered_map>
 #include <arpa/inet.h>
 
 #include <android-base/logging.h>
@@ -28,6 +29,9 @@
  */
 
 static void transport_unref(atransport *t);
+
+/* port map can be accessed only from main loop, not protected by mutex */
+static auto& port_map = *new std::unordered_map<std::string, unsigned>();
 
 static auto& transport_list = *new std::list<atransport*>();
 static std::mutex& transport_lock = *new std::mutex();
@@ -163,23 +167,33 @@ static void emulator_socket_accept(int emu_fd, unsigned ev, void *_t)
     adb_close(emu_fd);
 }
 
-static int emulator_socket_create() {
+static int emulator_socket_create(const char* serial) {
     std::string error;
+    std::string key(serial);
     int fd;
-    int port = 5555;
+    unsigned port;
 
-    D("transport: create emulator socket on port %d", port);
+    for (int attempt = 0; attempt < 3; attempt++) {
+        cutils_socket_t sock = socket_inaddr_any_server(0, SOCK_STREAM);
+        fd = _fd_set_error_str(sock, &error);
+        if(fd < 0) {
+            D("%s: cannot bind socket: %s, ", __FUNCTION__, error.c_str());
+            continue;
+        }
 
-    fd = network_inaddr_any_server(port, SOCK_STREAM, &error);
-    if(fd < 0) {
-        D("usb2emulator: cannot bind socket yet: %s", error.c_str());
-        return fd;
+        port = socket_get_local_port(sock);
+        D("%s: new emulator socket (fd: %d, port: %d)", __FUNCTION__, fd, port);
+        break;
     }
+    if (fd < 0)
+        return fd;
+
+
+    port_map[key] = port;
 
     close_on_exec(fd);
     set_file_block_mode(fd, false);
 
-    D("transport: new emulator socket %d", fd);
     return fd;
 }
 
@@ -209,9 +223,11 @@ static void transport_registration_func(int _fd, unsigned ev, void *data)
     t = m.transport;
 
     if (m.action) {
-        int emu_fd = emulator_socket_create();
+        int emu_fd = emulator_socket_create(t->serial);
         if (emu_fd < 0) {
-            fatal_errno("cannot open emulator socket");
+            D("cannot bind emulator socket for device %s", t->serial);
+            t->close(t);
+            goto unregister;
         }
 
         t->sfd = emu_fd;
@@ -225,6 +241,7 @@ static void transport_registration_func(int _fd, unsigned ev, void *data)
         return;
     }
 
+unregister:
     D("transport: %s removing and free'ing", t->serial);
 
     fdevent_remove(&(t->transport_fde));
