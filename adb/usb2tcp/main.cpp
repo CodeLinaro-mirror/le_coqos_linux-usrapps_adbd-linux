@@ -13,6 +13,9 @@
 #include "adb_utils.h"
 #include "adb_client.h"
 
+extern std::string serial_filter;
+extern std::string usb_filter;
+
 std::string adb_version() {
     return android::base::StringPrintf("Android Debug Bridge USB to TCP exporter"
                                        " version %d.%d.%d\n Revision %s\n",
@@ -23,9 +26,10 @@ std::string adb_version() {
 int usage() {
     fprintf(stderr, "%s\n", adb_version().c_str());
     fprintf(stderr,
-        " -s <specific device>          - directs command to the device or emulator with the given\n"
-        "                                 serial number or qualifier. Overrides ANDROID_SERIAL\n"
-        "                                 environment variable.\n"
+        " -u <usb device path>          - Export discovered usb adb devices only with matching usb path.\n"
+        "                                 USB path format: '<bus-id>-<port-id>', check '/sys/bus/usb/devices'\n"
+        " -s <specific device>          - Export discovered usb devices only with matching serial number.\n"
+        "                                 Overrides ANDROID_SERIAL environment variable.\n"
         " -H                            - Name of adb server host (default: localhost)\n"
         " -P                            - Port of adb server (default: 5037) Overrides ANDROID_ADB_SERVER_PORT\n"
         "\n"
@@ -64,7 +68,7 @@ int main(int argc, char** argv)
         };
 
         int option_index = 0;
-        int c = getopt_long(argc, argv, "vP:H:", opts, &option_index);
+        int c = getopt_long(argc, argv, "vP:H:s:u:", opts, &option_index);
         if (c == -1) {
             break;
         } else if (c == '?') {
@@ -86,6 +90,13 @@ int main(int argc, char** argv)
             break;
         case 'H':
             adb_set_tcp_name(optarg);
+            break;
+        case 's':
+            serial_filter = optarg;
+            break;
+        case 'u':
+            usb_filter = optarg;
+            usb_filter.insert(0, "usb:");
             break;
         default:
             return 1;
