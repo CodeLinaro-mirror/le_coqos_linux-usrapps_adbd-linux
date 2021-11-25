@@ -27,12 +27,13 @@ int usage() {
         "                                 serial number or qualifier. Overrides ANDROID_SERIAL\n"
         "                                 environment variable.\n"
         " -H                            - Name of adb server host (default: localhost)\n"
-        " -P                            - Port of adb server (default: 5037)\n"
+        " -P                            - Port of adb server (default: 5037) Overrides ANDROID_ADB_SERVER_PORT\n"
         "\n"
         "environment variables:\n"
         "  ADB_TRACE                    - Print debug information. A comma separated list of the following values\n"
         "                                 1 or all, adb, sockets, packets, rwx, usb, sync, sysdeps, transport, jdwp\n"
         "  ANDROID_SERIAL               - The serial number to connect to. -s takes priority over this if given.\n"
+        "  ANDROID_ADB_SERVER_PORT      - Port of adb server. (default: 5037)\n"
         );
 
     return 1;

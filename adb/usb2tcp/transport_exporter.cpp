@@ -18,6 +18,7 @@
 #include <android-base/strings.h>
 
 #include "adb.h"
+#include "adb_client.h"
 #include "adb_io.h"
 #include "adb_utils.h"
 #include "transport.h"
@@ -224,10 +225,31 @@ static void transport_registration_func(int _fd, unsigned ev, void *data)
 
     if (m.action) {
         int emu_fd = emulator_socket_create(t->serial);
+        std::string error;
+        std::string host_cmd;
+        int fd;
+
         if (emu_fd < 0) {
             D("cannot bind emulator socket for device %s", t->serial);
             t->close(t);
             goto unregister;
+        }
+
+        /* Notify Host ADB Server that new emulator instance device is
+         * listening on port XXXX. According to protocol the format is
+         * following "host:emulator:<port>", but we provide more information:
+         * "host:emulator:<port>:<serial>", so in future it can help to bind
+         * serial to port.
+         * https://android.googlesource.com/platform/packages/modules/adb/+/refs/tags/android-12.0.0_r1/SERVICES.TXT#31
+         */
+        host_cmd = android::base::StringPrintf("host:emulator:%u:%s",
+                                               port_map[std::string(t->serial)],
+                                               t->serial);
+
+        fd = _adb_connect(host_cmd, &error);
+        if (fd >= 0) {
+            ReadOrderlyShutdown(fd);
+            adb_close(fd);
         }
 
         t->sfd = emu_fd;
