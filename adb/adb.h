@@ -211,6 +211,7 @@ void usb_init();
 int usb_write(usb_handle *h, const void *data, int len);
 int usb_read(usb_handle *h, void *data, int len);
 int usb_close(usb_handle *h);
+void usb_release(usb_handle *h);
 void usb_kick(usb_handle *h);
 
 // USB device detection.

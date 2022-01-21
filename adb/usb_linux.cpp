@@ -503,6 +503,15 @@ int usb_close(usb_handle* h) {
     return 0;
 }
 
+void usb_release(usb_handle* h) {
+    std::lock_guard<std::mutex> lock(h->mutex);
+
+    D("-- usb release %p (fd = %d) --", h, h->fd);
+    unix_close(h->fd);
+    h->fd = -1;
+    h->writeable = 0;
+}
+
 static void register_device(const char* dev_name, const char* dev_path,
                             unsigned char ep_in, unsigned char ep_out,
                             int interface, int serial_index,

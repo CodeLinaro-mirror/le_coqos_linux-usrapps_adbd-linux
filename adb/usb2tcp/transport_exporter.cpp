@@ -342,19 +342,19 @@ void register_usb_transport(usb_handle* usb, const char* serial,
 
     if(!writeable) {
         D("Read-only USB device can't be exported, check permissions");
-        usb_close(usb);
+        usb_release(usb);
         return;
     }
 
     if(!serial_filter.empty() && (serial_filter != serial)) {
         D("Filter out device by serial '%s' != '%s'", serial_filter.c_str(), serial);
-        usb_close(usb);
+        usb_release(usb);
         return;
     }
 
     if(!usb_filter.empty() && (usb_filter != devpath)) {
         D("Filter out device by path '%s' != '%s'", usb_filter.c_str(), devpath);
-        usb_close(usb);
+        usb_release(usb);
         return;
     }
 
@@ -383,9 +383,18 @@ void register_usb_transport(usb_handle* usb, const char* serial,
     }
 }
 
+static void usb_close_thread(void* arg) {
+    usb_handle *usb = reinterpret_cast<usb_handle*>(arg);
+
+    D("usb_close_thread(): closing %p", usb);
+    usb_close(usb);
+}
+
 void unregister_usb_transport(usb_handle *usb)
 {
-    /* This function invoked only for readonly devices, which shouldn't
-     * be in transport list any way, so nothing to do here.
-     */
+    /* This function invoked only for unregistered handles (read only or
+    * filtered out). So no need to sync with transport registration thread.
+    * Caller might hold handles lock, hence close can't be done here.
+    */
+    adb_thread_create(usb_close_thread, usb);
 }
