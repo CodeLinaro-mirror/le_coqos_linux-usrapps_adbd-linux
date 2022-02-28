@@ -161,10 +161,11 @@ start (void)
 	return 0;
 }
 
-static const char *
+static char *
 find_udc ()
 {
 	const char *device;
+	char *ret_device = NULL;
 
 	device = g_getenv ("ADB_USB_UDC_NAME");
 	if (device) {
@@ -175,7 +176,7 @@ find_udc ()
 		}
 		g_free (path);
 		if (device)
-			device = g_strdup (device);
+			ret_device = g_strdup (device);
 	} else {
 		/* Pick the first available USB controller,
 		* usually this is the one which supports otg.
@@ -187,19 +188,19 @@ find_udc ()
 			g_printerr ("Failed to open /sys/class/udc");
 		device = g_dir_read_name (udc);
 		if (device)
-			device = g_strdup (device);
+			ret_device = g_strdup (device);
 		else
 			g_printerr ("cannot get udc device name");
 		g_dir_close (udc);
 	}
 
-	return device;
+	return ret_device;
 }
 
 static int
 enable (gboolean wait)
 {
-	const char *device;
+	char *device;
 	char *buf;
 	int err = 0;
 
