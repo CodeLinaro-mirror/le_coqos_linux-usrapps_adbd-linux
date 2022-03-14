@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #include <crypto_utils/android_pubkey.h>
@@ -82,6 +86,7 @@ bool android_pubkey_decode(const uint8_t* key_buffer, size_t size, RSA** key) {
   // Convert the modulus to big-endian byte order as expected by BN_bin2bn.
   memcpy(modulus_buffer, key_struct->modulus, sizeof(modulus_buffer));
   reverse_bytes(modulus_buffer, sizeof(modulus_buffer));
+#if OPENSSL_VERSION_NUMBER < 0x10100005L
   new_key->n = BN_bin2bn(modulus_buffer, sizeof(modulus_buffer), NULL);
   if (!new_key->n) {
     goto cleanup;
@@ -92,7 +97,15 @@ bool android_pubkey_decode(const uint8_t* key_buffer, size_t size, RSA** key) {
   if (!new_key->e || !BN_set_word(new_key->e, key_struct->exponent)) {
     goto cleanup;
   }
+#else
+  BIGNUM *n = BN_bin2bn(modulus_buffer, sizeof(modulus_buffer), NULL);
+  BIGNUM *e = BN_new();
 
+  if (!n || !e || !BN_set_word(e, key_struct->exponent)) {
+    goto cleanup;
+  }
+  RSA_set0_key(new_key, n, e, NULL);
+#endif
   // Note that we don't extract the montgomery parameters n0inv and rr from
   // the RSAPublicKey structure. They assume a word size of 32 bits, but
   // BoringSSL may use a word size of 64 bits internally, so we're lacking the
@@ -111,7 +124,7 @@ cleanup:
   return ret;
 }
 
-#ifdef ADB_NON_ANDROID
+#if defined(ADB_NON_ANDROID) && (OPENSSL_VERSION_NUMBER < 0x10100005L)
 /* From https://android.googlesource.com/platform/external/chromium_org/third_party/boringssl/src/+/6887edb^!/ */
 
 /* constant_time_select_ulong returns |x| if |v| is 1 and |y| if |v| is 0. Its
@@ -183,9 +196,15 @@ int BN_bn2bin_padded(uint8_t *out, size_t len, const BIGNUM *in) {
 #endif
 
 static bool android_pubkey_encode_bignum(const BIGNUM* num, uint8_t* buffer) {
+#if OPENSSL_VERSION_NUMBER < 0x10100005L
   if (!BN_bn2bin_padded(buffer, ANDROID_PUBKEY_MODULUS_SIZE, num)) {
     return false;
   }
+#else
+  if (BN_bn2binpad(num, buffer, ANDROID_PUBKEY_MODULUS_SIZE) <= 0) {
+    return false;
+  }
+#endif
 
   reverse_bytes(buffer, ANDROID_PUBKEY_MODULUS_SIZE);
   return true;
@@ -207,28 +226,35 @@ bool android_pubkey_encode(const RSA* key, uint8_t* key_buffer, size_t size) {
   // Store the modulus size.
   key_struct->modulus_size_words = ANDROID_PUBKEY_MODULUS_SIZE_WORDS;
 
+#if OPENSSL_VERSION_NUMBER < 0x10100005L
+  BIGNUM *n = key->n;
+  BIGNUM *e = key->e;
+#else
+  const BIGNUM *n = RSA_get0_n(key);
+  const BIGNUM *e = RSA_get0_e(key);
+#endif
   // Compute and store n0inv = -1 / N[0] mod 2^32.
   if (!ctx || !r32 || !n0inv || !BN_set_bit(r32, 32) ||
-      !BN_mod(n0inv, key->n, r32, ctx) ||
+      !BN_mod(n0inv, n, r32, ctx) ||
       !BN_mod_inverse(n0inv, n0inv, r32, ctx) || !BN_sub(n0inv, r32, n0inv)) {
     goto cleanup;
   }
   key_struct->n0inv = (uint32_t)BN_get_word(n0inv);
 
   // Store the modulus.
-  if (!android_pubkey_encode_bignum(key->n, key_struct->modulus)) {
+  if (!android_pubkey_encode_bignum(n, key_struct->modulus)) {
     goto cleanup;
   }
 
   // Compute and store rr = (2^(rsa_size)) ^ 2 mod N.
   if (!ctx || !rr || !BN_set_bit(rr, ANDROID_PUBKEY_MODULUS_SIZE * 8) ||
-      !BN_mod_sqr(rr, rr, key->n, ctx) ||
+      !BN_mod_sqr(rr, rr, n, ctx) ||
       !android_pubkey_encode_bignum(rr, key_struct->rr)) {
     goto cleanup;
   }
 
   // Store the exponent.
-  key_struct->exponent = (uint32_t)BN_get_word(key->e);
+  key_struct->exponent = (uint32_t)BN_get_word(e);
 
   ret = true;
 
