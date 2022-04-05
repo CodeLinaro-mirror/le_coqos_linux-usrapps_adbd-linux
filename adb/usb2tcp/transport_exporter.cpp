@@ -346,8 +346,12 @@ void register_usb_transport(usb_handle* usb, const char* serial,
         return;
     }
 
-    if(!serial_filter.empty() && (serial_filter != serial)) {
-        D("Filter out device by serial '%s' != '%s'", serial_filter.c_str(), serial);
+    // Filter device by pattern '{filer}.*' in order to cover VM adbd instances
+    // Ex. (filter: 1234):
+    //     1234      - Host VM
+    //     1234-vm1  - Guest VM
+    if(!serial_filter.empty() && (std::string(serial).find(serial_filter) != 0)) {
+        D("Filter out device by serial '%s.*' != '%s'", serial_filter.c_str(), serial);
         usb_release(usb);
         return;
     }
