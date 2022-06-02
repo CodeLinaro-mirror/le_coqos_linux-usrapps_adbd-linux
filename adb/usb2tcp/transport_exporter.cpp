@@ -29,9 +29,6 @@
  * sfd - socket fd of socket "emulator" listen connection on
  */
 
-std::string serial_filter;
-std::string usb_filter;
-
 static void transport_unref(atransport *t);
 
 /* port map can be accessed only from main loop, not protected by mutex */
@@ -342,22 +339,6 @@ void register_usb_transport(usb_handle* usb, const char* serial,
 
     if(!writeable) {
         D("Read-only USB device can't be exported, check permissions");
-        usb_release(usb);
-        return;
-    }
-
-    // Filter device by pattern '{filer}.*' in order to cover VM adbd instances
-    // Ex. (filter: 1234):
-    //     1234      - Host VM
-    //     1234-vm1  - Guest VM
-    if(!serial_filter.empty() && (std::string(serial).find(serial_filter) != 0)) {
-        D("Filter out device by serial '%s.*' != '%s'", serial_filter.c_str(), serial);
-        usb_release(usb);
-        return;
-    }
-
-    if(!usb_filter.empty() && (usb_filter != devpath)) {
-        D("Filter out device by path '%s' != '%s'", usb_filter.c_str(), devpath);
         usb_release(usb);
         return;
     }

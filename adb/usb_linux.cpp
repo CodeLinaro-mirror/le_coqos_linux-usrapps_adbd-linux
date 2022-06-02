@@ -56,6 +56,9 @@ using namespace std::literals;
 /* usb scan debugging is waaaay too verbose */
 #define DBGX(x...)
 
+std::string serial_filter;
+std::string usb_filter;
+
 struct usb_handle {
     ~usb_handle() {
       if (fd != -1) unix_close(fd);
@@ -547,6 +550,19 @@ static void register_device(const char* dev_name, const char* dev_path,
         }
     }
 
+    // Read the device's serial number.
+    std::string serial_path = android::base::StringPrintf(
+        "/sys/bus/usb/devices/%s/serial", dev_path + 4);
+    std::string serial;
+    if (!android::base::ReadFileToString(serial_path, &serial)) {
+        D("[ usb read %s failed: %s ]", serial_path.c_str(), strerror(errno));
+        // We don't actually want to treat an unknown serial as an error because
+        // devices aren't able to communicate a serial number in early bringup.
+        // http://b/20883914
+        serial = "";
+    }
+    serial = android::base::Trim(serial);
+
     D("[ usb located new device %s (%d/%d/%d) ]", dev_name, ep_in, ep_out, interface);
     std::unique_ptr<usb_handle> usb(new usb_handle);
     usb->path = dev_name;
@@ -557,6 +573,20 @@ static void register_device(const char* dev_name, const char* dev_path,
 
     // Initialize mark so we don't get garbage collected after the device scan.
     usb->mark = true;
+
+    if(!serial_filter.empty() && serial != serial_filter) {
+        D("[ usb filter out by serial '%s' != '%s']", serial_filter.c_str(), serial.c_str());
+        usb->fd = -1;
+        usb->writeable = 0;
+        goto skip_open;
+    }
+
+    if(!usb_filter.empty() && (usb_filter != dev_path)) {
+        D("[ usb filter out by path '%s' != '%s']", usb_filter.c_str(), dev_path);
+        usb->fd = -1;
+        usb->writeable = 0;
+        goto skip_open;
+    }
 
     usb->fd = unix_open(usb->path.c_str(), O_RDWR | O_CLOEXEC);
     if (usb->fd == -1) {
@@ -579,28 +609,20 @@ static void register_device(const char* dev_name, const char* dev_path,
         }
     }
 
-    // Read the device's serial number.
-    std::string serial_path = android::base::StringPrintf(
-        "/sys/bus/usb/devices/%s/serial", dev_path + 4);
-    std::string serial;
-    if (!android::base::ReadFileToString(serial_path, &serial)) {
-        D("[ usb read %s failed: %s ]", serial_path.c_str(), strerror(errno));
-        // We don't actually want to treat an unknown serial as an error because
-        // devices aren't able to communicate a serial number in early bringup.
-        // http://b/20883914
-        serial = "";
-    }
-    serial = android::base::Trim(serial);
     if (vm_id) {
         serial = android::base::StringPrintf("%s-vm%u", serial.c_str(), vm_id);
     }
 
+skip_open:
     // Add to the end of the active handles.
     usb_handle* done_usb = usb.release();
     {
         std::lock_guard<std::mutex> lock(g_usb_handles_mutex);
         g_usb_handles.push_back(done_usb);
     }
+    if (done_usb->fd < 0)
+        return;
+
     register_usb_transport(done_usb, serial.c_str(), dev_path, done_usb->writeable);
 }
 
