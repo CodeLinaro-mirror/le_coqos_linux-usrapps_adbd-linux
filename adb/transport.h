@@ -63,6 +63,7 @@ public:
         // Version will be updated post-connect.
         protocol_version = A_VERSION_MIN;
         max_payload = MAX_PAYLOAD;
+        rx_bytes = tx_bytes = 0;
     }
 
     virtual ~atransport() {}
@@ -120,6 +121,10 @@ public:
 
     char token[TOKEN_SIZE] = {};
     size_t failed_auth_attempts = 0;
+
+    // read/write data statistic
+    size_t rx_bytes;
+    size_t tx_bytes;
 
     const std::string connection_state_name() const;
 

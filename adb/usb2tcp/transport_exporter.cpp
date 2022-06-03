@@ -5,6 +5,7 @@
 
 #define TRACE_TAG TRANSPORT
 
+#include <signal.h>
 #include "sysdeps.h"
 #include "transport.h"
 
@@ -36,6 +37,12 @@ static auto& port_map = *new std::unordered_map<std::string, unsigned>();
 
 static auto& transport_list = *new std::list<atransport*>();
 static std::mutex& transport_lock = *new std::mutex();
+
+/* accumulated statistic */
+static size_t acc_dev_exp = 0;      // Counter of USB device opened
+static size_t acc_dev_con = 0;      // Counter of accepted connections
+static size_t acc_dev_tx_pkt = 0;   // Total number of packets transmitted
+static size_t acc_dev_rx_pkt = 0;   // Total number of packets received
 
 static int socket_read(apacket *p, atransport *t)
 {
@@ -89,6 +96,9 @@ static void usb2emulator_read_thread(void* _t) {
              * ADB server connected to emulator socket will initialize
              * new session any way.
              */
+        } else {
+            t->rx_bytes += sizeof(amessage) + p->msg.data_length;
+            acc_dev_rx_pkt++;
         }
     }
 
@@ -119,6 +129,8 @@ static void usb2emulator_write_thread(void* _t) {
             D("%s: remote read failed for transport", t->serial);
             break;
         }
+        t->tx_bytes += sizeof(amessage) + p->msg.data_length;
+        acc_dev_tx_pkt++;
     }
 
     /* When emulator connection closed kick exposed transport,
@@ -149,6 +161,8 @@ static void emulator_socket_accept(int emu_fd, unsigned ev, void *_t)
         D("usb2emulator: failed to accept fd %d", emu_fd);
         return;
     }
+
+    acc_dev_con++;
 
     D("usb2emulator: new connection on fd %d from %s port: %d", fd,
         inet_ntoa(in_addr.sin_addr), ntohs(in_addr.sin_port));
@@ -196,6 +210,38 @@ static int emulator_socket_create(const char* serial) {
     set_file_block_mode(fd, false);
 
     return fd;
+}
+
+static void print_transport_stat(int arg)
+{
+    fprintf(stdout, "{");
+    do {
+        std::unique_lock<std::mutex> lock(transport_lock);
+
+        if (transport_list.size() == 0)
+            break;
+
+        fprintf(stdout, "\"devices\": [");
+        bool print_comma = false;
+        for (const auto& t : transport_list) {
+            if (print_comma)
+                fprintf(stdout,",");
+            fprintf(stdout,"{\"serial\":\"%s\", \"path\":\"%s\", \"port\":%u, \"connected\":%s, \"bytes\": {\"rx\":%zu, \"tx\":%zu}}",
+                t->serial, t->devpath,
+                port_map[std::string(t->serial)],
+                (t->fd <= 0) ? "false" : "true",
+                t->rx_bytes, t->tx_bytes);
+            print_comma = true;
+        }
+        fprintf(stdout,"],");
+    } while (false);
+
+    fprintf(stdout, "\"USBDevExported\":%zu,", acc_dev_exp);
+    fprintf(stdout, "\"TCPConnAccepted\":%zu,", acc_dev_con);
+    fprintf(stdout, "\"packets\": {\"rx\":%zu, \"tx\":%zu}",
+            acc_dev_rx_pkt, acc_dev_tx_pkt);
+    fprintf(stdout, "}\n");
+    fflush(stdout);
 }
 
 static int transport_registration_send = -1;
@@ -312,6 +358,7 @@ static void transport_unref(atransport* t) {
 void init_transport_registration(void)
 {
     int s[2];
+    struct sigaction stat_act = {0};
 
     if(adb_socketpair(s)){
         fatal_errno("cannot open transport registration socketpair");
@@ -327,6 +374,11 @@ void init_transport_registration(void)
                     0);
 
     fdevent_set(&transport_registration_fde, FDE_READ);
+
+    // Install transports statistic handler
+    stat_act.sa_handler = &print_transport_stat,
+    sigemptyset(&(stat_act.sa_mask));
+    sigaction(SIGUSR1, &stat_act, nullptr);
 }
 
 /* invoked by usb_linux.cpp on device hot-plug/unplug from poll thread */
@@ -356,6 +408,8 @@ void register_usb_transport(usb_handle* usb, const char* serial,
     if (devpath) {
         t->devpath = strdup(devpath);
     }
+
+    acc_dev_exp++;
 
     std::unique_lock<std::mutex> lock(transport_lock);
     transport_list.push_back(t);
