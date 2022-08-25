@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #define TRACE_TAG RWX
@@ -77,6 +81,8 @@ bool ReadFdExactly(int fd, void* buf, size_t len) {
             len -= r;
             p += r;
         } else if (r == -1) {
+            if (errno == EAGAIN)
+                continue;
             D("readx: fd=%d error %d: %s", fd, errno, strerror(errno));
             return false;
         } else {

@@ -169,6 +169,9 @@ static void emulator_socket_accept(int emu_fd, unsigned ev, void *_t)
     close_on_exec(fd);
     disable_tcp_nagle(fd);
 
+    /* this workarounds blocked read() after shutdown() */
+    socket_set_receive_timeout(fd, 500);
+
     std::lock_guard<std::mutex> lock(transport_lock);
     t->fd = fd;
     t->ref_count++;
