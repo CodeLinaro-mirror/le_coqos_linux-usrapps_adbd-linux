@@ -186,13 +186,18 @@ static int emulator_socket_create(const char* serial) {
     std::string error;
     std::string key(serial);
     int fd;
-    unsigned port;
+    unsigned port = 0;
+
+    if (port_map.find(key) != port_map.end()) {
+        port = port_map[key];
+    }
 
     for (int attempt = 0; attempt < 3; attempt++) {
-        cutils_socket_t sock = socket_inaddr_any_server(0, SOCK_STREAM);
+        cutils_socket_t sock = socket_inaddr_any_server(port, SOCK_STREAM);
         fd = _fd_set_error_str(sock, &error);
         if(fd < 0) {
             D("%s: cannot bind socket: %s, ", __FUNCTION__, error.c_str());
+            port = 0;
             continue;
         }
 
