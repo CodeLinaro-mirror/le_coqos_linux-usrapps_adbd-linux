@@ -8,10 +8,13 @@
 #include "sysdeps.h"
 
 #include <getopt.h>
+#include <thread>
 
 #include "adb.h"
 #include "adb_utils.h"
 #include "adb_client.h"
+
+#include <android-base/file.h>
 
 extern std::string serial_filter;
 extern std::string usb_filter;
@@ -45,6 +48,8 @@ int usage() {
 
 int main(int argc, char** argv)
 {
+    int ack_reply_fd = -1;
+
     close_stdin();
     adb_trace_init(argv);
 
@@ -64,6 +69,7 @@ int main(int argc, char** argv)
     while (true) {
         static struct option opts[] = {
             {"version", no_argument, nullptr, 'v'},
+            {"reply-fd", required_argument, nullptr, 'r'},
             {0},
         };
 
@@ -98,6 +104,13 @@ int main(int argc, char** argv)
             usb_filter = optarg;
             usb_filter.insert(0, "usb:");
             break;
+        case 'r':
+            ack_reply_fd = strtol(optarg, nullptr, 10);
+            if (ack_reply_fd <= 2) {
+                fprintf(stderr, "adb: invalid reply fd \"%s\"\n", optarg);
+                return usage();
+            }
+            break;
         default:
             return 1;
         }
@@ -110,6 +123,22 @@ int main(int argc, char** argv)
 
     usb_init();
     D("USB initialized");
+
+    if (ack_reply_fd != -1) {
+        // Wait for the USB scan to complete before notifying the parent that we're up.
+        // We need to perform this in a thread, because we would otherwise block the event loop.
+        std::thread notify_thread([ack_reply_fd]() {
+            adb_wait_for_device_initialization();
+
+            // TODO(danalbert): Can't use SendOkay because we're sending "OK\n", not
+            // "OKAY".
+            if (!android::base::WriteStringToFd("OK\n", ack_reply_fd)) {
+                fatal_errno("error writing ACK to fd %d", ack_reply_fd);
+            }
+            unix_close(ack_reply_fd);
+        });
+        notify_thread.detach();
+    }
 
     fdevent_loop();
 
