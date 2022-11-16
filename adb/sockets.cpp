@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 #define TRACE_TAG SOCKETS
@@ -145,9 +149,18 @@ static int local_socket_enqueue(asocket* s, apacket* p) {
             continue;
         }
         if ((r == 0) || (errno != EAGAIN)) {
-            D("LS(%d): not ready, errno=%d: %s", s->id, errno, strerror(errno));
+            D("LS(%d): r %d errno=%d: %s", s->id, r, errno, strerror(errno));
             put_apacket(p);
             s->has_write_error = true;
+
+            if (r == -1 && errno == EPIPE) {
+                /* The other side closed its read side of the fd.
+                 * But let's not close the socket here - it may contain data
+                 * that we haven't read yet.
+                 */
+                return 1;
+            }
+
             s->close(s);
             return 1; /* not ready (error) */
         } else {
