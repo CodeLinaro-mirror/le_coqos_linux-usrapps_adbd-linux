@@ -100,8 +100,10 @@ static void local_client_thread(void* arg) {
 void local_client_init(const char *host, int port) {
     struct local_client_handle *arg = new local_client_handle();
 
-    if (!host)
+    if (!host) {
         LOG(FATAL) << "Remote host address not specified";
+        return;
+    }
 
     arg->host = std::string(host);
     arg->port = (port <= 0) ? DEFAULT_ADB_LOCAL_TRANSPORT_PORT : port;
